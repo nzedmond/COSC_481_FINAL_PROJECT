@@ -197,12 +197,13 @@ class GameplayScreen:
         self.level_num = 1
         self._init_game(level_num=1)
 
-    def _init_game(self, level_num=1, carry_health=None):
-        """Reset all gameplay state; carry_health preserves HP across level transitions."""
+    def _init_game(self, level_num=1, carry_health=None, carry_hunger=None):
+        """Reset all gameplay state; carry_health/carry_hunger preserve stats across level transitions."""
         activate_level(level_num)
         self.level_num = level_num
 
         self.game_level, self.collectibles, _ = parse_level(_level.LEVEL)
+        self.total_apples = len(self.collectibles)
 
         # Spawn position differs per level
         spawn_row = 14 if level_num == 1 else 18
@@ -210,6 +211,9 @@ class GameplayScreen:
 
         if carry_health is not None:
             self.player.health = max(1, carry_health)  # arrive alive
+
+        if carry_hunger is not None:
+            self.player.hunger = min(self.player.max_hunger - 1, carry_hunger)  # arrive short of starving
 
         self.score = 0
         self.all_collected = False
@@ -233,11 +237,11 @@ class GameplayScreen:
         self.camera.rotation = 0.0
         self.camera.zoom = 1.0
 
-    def on_enter(self, restart=False, level_num=None, carry_health=None, **kwargs):
+    def on_enter(self, restart=False, level_num=None, carry_health=None, carry_hunger=None, **kwargs):
         if restart:
             self._init_game(level_num=1)
         elif level_num is not None:
-            self._init_game(level_num=level_num, carry_health=carry_health)
+            self._init_game(level_num=level_num, carry_health=carry_health, carry_hunger=carry_hunger)
 
     def update(self, dt):
         self.anim_timer += dt
@@ -255,6 +259,7 @@ class GameplayScreen:
             return
 
         self.player.update(dt, self.game_level)
+        self.player.increase_hunger(dt)
 
         update_camera(self.camera, self.player,
                       _level.WORLD_WIDTH, _level.WORLD_HEIGHT,
@@ -287,14 +292,21 @@ class GameplayScreen:
             bullet.update(dt, self.game_level)
         self.bullets = [b for b in self.bullets if b.active]
 
-        # Apple collection (contributes to score on both levels)
+        # Apple collection (contributes to score on both levels, reduces hunger)
         collected = self.player.check_collection(self.collectibles)
         for i in sorted(collected, reverse=True):
             self.collectibles.pop(i)
             self.score += 10
+            if self.total_apples > 0:
+                self.player.eat(100.0 / self.total_apples)
 
         if not self.collectibles:
             self.all_collected = True
+
+        # Starvation check — hunger maxing out ends the game
+        if self.player.hunger >= self.player.max_hunger:
+            self.manager.switch_to("GAME_OVER", score=self.score, reason="hunger")
+            return
 
         player_rect = self.player.get_rect()
 
@@ -304,7 +316,8 @@ class GameplayScreen:
                 key_rect = (L1_KEY_X, L1_KEY_Y, L1_KEY_SIZE, L1_KEY_SIZE)
                 if check_collision_recs(player_rect, key_rect):
                     self.key_collected = True
-                    self.manager.switch_to("PLAYING", level_num=2, carry_health=self.player.health)
+                    self.manager.switch_to("PLAYING", level_num=2, carry_health=self.player.health,
+                                            carry_hunger=self.player.hunger)
                     return
         else:
             # Level 2: reach the End door in the top-right corner (no apple requirement)
@@ -319,7 +332,7 @@ class GameplayScreen:
                 self.player.take_damage(10)
                 self.player.reset()
                 if self.player.health <= 0:
-                    self.manager.switch_to("GAME_OVER", score=self.score)
+                    self.manager.switch_to("GAME_OVER", score=self.score, reason="combat")
                     return
 
     def draw_world(self):
@@ -391,6 +404,16 @@ class GameplayScreen:
         hp_label = f"HP  {self.player.health}/{self.player.max_health}".encode()
         draw_text(hp_label, bar_x + 4, bar_y + 1, 16, WHITE)
 
+        # HUD — hunger bar (below health bar); fills up as the player starves
+        hunger_bar_y = bar_y + bar_h + 6
+        hunger_pct = self.player.hunger / self.player.max_hunger
+        hunger_color = GREEN if hunger_pct < 0.4 else (ORANGE if hunger_pct < 0.75 else RED)
+        draw_rectangle(bar_x, hunger_bar_y, bar_w, bar_h, Color(40, 40, 40, 200))
+        draw_rectangle(bar_x, hunger_bar_y, int(bar_w * hunger_pct), bar_h, hunger_color)
+        draw_rectangle_lines(bar_x, hunger_bar_y, bar_w, bar_h, WHITE)
+        hunger_label = f"Hunger  {int(hunger_pct * 100)}%".encode()
+        draw_text(hunger_label, bar_x + 4, hunger_bar_y + 1, 16, WHITE)
+
     def draw(self):
         begin_drawing()
         clear_background(BLACK)
@@ -444,10 +467,12 @@ class GameOverScreen:
         self.manager = manager
         self.res = res
         self.score = 0
+        self.reason = "combat"
         self.bg_x = 0.0
 
-    def on_enter(self, score=0, **kwargs):
+    def on_enter(self, score=0, reason="combat", **kwargs):
         self.score = score
+        self.reason = reason
         self.bg_x = self.manager.screens["PLAYING"].camera.target.x
 
     def update(self, dt):
@@ -463,7 +488,7 @@ class GameOverScreen:
         _draw_backgrounds(self.res, self.bg_x)
         draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Color(0, 0, 0, 150))
 
-        title = b"STAY SAFE NEXT TIME!"
+        title = b"YOU DIED OF HUNGER" if self.reason == "hunger" else b"STAY SAFE NEXT TIME!"
         score_text = f"Score: {self.score}".encode()
         restart = b"R  -  Play Again"
         menu = b"M  -  Main Menu"

@@ -23,6 +23,11 @@ class Player:
         self.max_health = 100
         self.health     = self.max_health
 
+        # Hunger — rises steadily over time; eating apples brings it back down.
+        # Reaching max_hunger (100%) means the player has starved.
+        self.max_hunger = 100
+        self.hunger     = 0.0
+
         self.sprites = {
             "idle": load_texture(b"Assets/inside_church/Main Characters/Pink Man/idle.png"),
             "run":  load_texture(b"Assets/inside_church/Main Characters/Pink Man/run.png"),
@@ -60,6 +65,14 @@ class Player:
     def take_damage(self, amount):
         """Reduce health by amount (clamped to 0)."""
         self.health = max(0, self.health - amount)
+
+    def increase_hunger(self, delta_time):
+        """Hunger rises steadily over time; clamped to max_hunger."""
+        self.hunger = min(self.max_hunger, self.hunger + HUNGER_INCREASE_PER_SEC * delta_time)
+
+    def eat(self, amount):
+        """Reduce hunger by amount (clamped to 0), e.g. when an apple is collected."""
+        self.hunger = max(0.0, self.hunger - amount)
 
     def get_rect(self):
         """Returns the player's collision bounding box (top-left, width, height)."""

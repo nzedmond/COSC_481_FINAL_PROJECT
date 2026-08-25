@@ -28,6 +28,11 @@ TILE_ENEMY = 3
 # Column index of the finish zone (right end of the 50-col level)
 DEST_COL = 47
 
+# --- Hunger ---
+# Percent per second the hunger meter rises on its own; reaches 100% in
+# roughly 83 seconds if the player collects no apples at all.
+HUNGER_INCREASE_PER_SEC = 1.2
+
 # --- Cemetery Tileset source rects within Tiles.png (352x384) ---
 # Stone brick face — used for solid interior tiles (center of the cross shape)
 CEMETERY_FILL_X = 64
